@@ -251,7 +251,7 @@ c.metric("Needs negotiation", int((df["Status"] == "NEGOTIATE").sum()) if len(df
 market_total = pd.to_numeric(df["Market value (£)"], errors="coerce").fillna(0).sum() if len(df) else 0
 d.metric("Tracked market value", f"£{market_total:,.2f}")
 
-tab1, tab2, tab3 = st.tabs(["📷 AI card scanner", "➕ Add a listing", "📊 Deal pipeline"])
+tab1, tab2, tab3, tab4 = st.tabs(["📷 AI card scanner", "🔎 Marketplace finder", "➕ Add a listing", "📊 Deal pipeline"])
 
 with tab1:
     st.subheader("Identify cards and look up prices")
@@ -337,6 +337,40 @@ with tab1:
         st.caption("PokéWallet prices are refreshed daily. CardMarket is shown in EUR and TCGPlayer in USD, converted using editable GBP exchange-rate estimates. Sold comparisons are manually entered from eBay UK completed/sold results; they are not a live eBay feed. Check exact printing, finish, language, condition, postage and date of sale before buying.")
 
 with tab2:
+    st.subheader("Find Pokémon listings on Facebook Marketplace")
+    st.info("This version helps you search and assess listings, but does not automatically scrape Facebook or send messages. Open Facebook yourself, review the listing, then paste its details below.")
+    with st.form("marketplace_search"):
+        search_terms = st.text_input("What are you looking for?", value="pokemon cards")
+        search_area = st.text_input("Location (e.g. Cumbernauld, Glasgow)", value="Cumbernauld")
+        radius = st.selectbox("Search radius", ["10 miles", "20 miles", "40 miles", "60 miles", "100 miles"], index=2)
+        search_submit = st.form_submit_button("Build Marketplace search", type="primary")
+    if search_submit:
+        query = " ".join(x for x in [search_terms.strip(), search_area.strip()] if x)
+        fb_url = "https://www.facebook.com/marketplace/search/?query=" + quote_plus(query)
+        st.link_button("Open Facebook Marketplace results", fb_url, use_container_width=True)
+        st.caption(f"Search phrase: {query} · Set the location and {radius} radius in Facebook if it does not apply automatically.")
+        st.markdown("**Useful searches to try**")
+        examples = ["pokemon card collection", "pokemon binder", "pokemon bulk cards", "pokemon vintage cards", "pokemon sealed collection"]
+        for term in examples:
+            st.link_button(f"Search: {term}", "https://www.facebook.com/marketplace/search/?query=" + quote_plus(term + " " + search_area), use_container_width=True)
+
+    st.divider()
+    st.subheader("Assess a listing")
+    st.write("Paste the asking price and your checked market value. Use the AI card scanner and eBay sold comparisons above to establish the value first.")
+    quick_col1, quick_col2 = st.columns(2)
+    quick_asking = quick_col1.number_input("Seller's asking price (£)", min_value=0.0, step=1.0, key="finder_asking")
+    quick_market = quick_col2.number_input("Verified market value (£)", min_value=0.0, step=1.0, key="finder_market")
+    if quick_market > 0:
+        quick_ceiling = quick_market * target_pct / 100
+        quick_offer = quick_ceiling * opening_pct / 100
+        quick_status = "BUY ZONE" if quick_asking <= quick_ceiling else ("NEGOTIATE" if quick_asking <= quick_market else "ABOVE MARKET")
+        st.metric("Deal assessment", quick_status)
+        st.metric(f"Maximum buy price ({target_pct}%)", f"£{quick_ceiling:,.2f}")
+        st.metric("Suggested opening offer", f"£{quick_offer:,.2f}")
+        st.text_area("Suggested message — review and send yourself", value=f"Hi! Would you consider £{quick_offer:,.2f} for this? I'm happy to arrange a straightforward collection. No worries if not.", key="finder_message")
+    st.caption("Deal checks are estimates, not guarantees. Account for condition, authenticity, postage, travel costs and resale fees. Never pay deposits outside the platform or share verification codes.")
+
+with tab3:
     st.subheader("Add a Marketplace listing")
     with st.form("new_listing", clear_on_submit=True):
         title = st.text_input("Listing title")
@@ -366,7 +400,7 @@ with tab2:
         st.text_area("Suggested message — review and send yourself",
             value=f"Hi! Would you consider £{offer:,.2f} for this? I'm happy to arrange a straightforward collection. No worries if not.")
 
-with tab3:
+with tab4:
     st.subheader("Deal pipeline")
     if len(df):
         st.dataframe(df, use_container_width=True, hide_index=True)
@@ -375,4 +409,4 @@ with tab3:
         st.info("No listings tracked yet. Add one in the listing tab.")
 
 st.divider()
-st.caption("Version 5: adds eBay sold-listing search links and manual comparable-sale median analysis alongside PokéWallet valuations. No Facebook scraping, automated seller messaging or purchasing.")
+st.caption("Version 6: adds Facebook Marketplace search-link builder and a quick deal assessor. Facebook listings are opened and reviewed manually; no scraping, automated seller messaging or purchasing.")
