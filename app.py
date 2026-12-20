@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import requests, json, base64, re
+from urllib.parse import quote_plus
 from datetime import datetime
 from pathlib import Path
 from difflib import SequenceMatcher
@@ -300,7 +301,40 @@ with tab1:
         else:
             st.warning("No usable price was returned. Check the matched card, set, collector number and variant; do not treat £0 as the card's value.")
         st.download_button("Download valuation CSV", results_df.to_csv(index=False).encode(), "pokemon_card_valuation.csv", "text/csv")
-        st.caption("PokéWallet prices are refreshed daily. CardMarket is shown in EUR and TCGPlayer in USD, converted using the editable rates. TCGPlayer is a US-market cross-check, not a UK sold-price guarantee. Condition, language and finish can materially change value.")
+
+        st.markdown("### eBay sold-price comparison")
+        st.caption("Open eBay's sold/completed listings for the exact card, then enter comparable sold prices below. This avoids treating current asking prices as completed-sale evidence. eBay does not provide general public access to sold-price history through its standard Browse API, so this version does not scrape or claim to automatically retrieve sold prices.")
+        sold_rows = []
+        for idx, card_result in results_df.iterrows():
+            card_label = str(card_result.get("Matched card") or card_result.get("AI card") or f"Card {idx+1}")
+            set_label = str(card_result.get("Set") or "")
+            number_label = str(card_result.get("Number") or "")
+            search_text = " ".join(x for x in [card_label, set_label, number_label] if x and x.lower() != "nan")
+            ebay_url = "https://www.ebay.co.uk/sch/i.html?_nkw=" + quote_plus(search_text) + "&LH_Sold=1&LH_Complete=1"
+            with st.expander(f"{card_label} — add sold comparables", expanded=(len(results_df) == 1)):
+                st.link_button("Open eBay sold listings", ebay_url)
+                st.caption("Compare the same set, collector number, language, finish and similar condition. Ignore bundles, graded copies and listings with unclear card identity.")
+                raw_prices = st.text_input("Sold prices in GBP (comma-separated)", key=f"sold_prices_{idx}", placeholder="e.g. 4.50, 5.00, 4.25")
+                parsed = []
+                for token in raw_prices.split(","):
+                    try:
+                        value = float(token.strip().replace("£", ""))
+                        if value > 0:
+                            parsed.append(value)
+                    except ValueError:
+                        pass
+                if parsed:
+                    median_sold = float(pd.Series(parsed).median())
+                    sold_rows.append({"Card": card_label, "Comparable sales": len(parsed), "Median sold (£)": round(median_sold, 2), f"{target_pct}% sold-price ceiling (£)": round(median_sold * target_pct / 100, 2), "Prices entered (£)": ", ".join(f"£{x:.2f}" for x in parsed)})
+                    st.metric("Median sold price", f"£{median_sold:,.2f}")
+                    st.metric(f"{target_pct}% of median sold price", f"£{median_sold * target_pct / 100:,.2f}")
+                    st.caption(f"Based on {len(parsed)} manually entered comparable sale(s). Median is used to reduce the effect of unusually high or low sales.")
+        if sold_rows:
+            sold_df = pd.DataFrame(sold_rows)
+            st.markdown("**Sold-price comparison summary**")
+            st.dataframe(sold_df, use_container_width=True, hide_index=True)
+            st.download_button("Download sold comparisons CSV", sold_df.to_csv(index=False).encode(), "pokemon_ebay_sold_comparisons.csv", "text/csv")
+        st.caption("PokéWallet prices are refreshed daily. CardMarket is shown in EUR and TCGPlayer in USD, converted using editable GBP exchange-rate estimates. Sold comparisons are manually entered from eBay UK completed/sold results; they are not a live eBay feed. Check exact printing, finish, language, condition, postage and date of sale before buying.")
 
 with tab2:
     st.subheader("Add a Marketplace listing")
@@ -341,4 +375,4 @@ with tab3:
         st.info("No listings tracked yet. Add one in the listing tab.")
 
 st.divider()
-st.caption("Version 4: corrected PokéWallet pricing-field handling, separate CardMarket and TCGPlayer valuations, editable currency conversion and match-confidence checks. No Facebook scraping, automated seller messaging or purchasing.")
+st.caption("Version 5: adds eBay sold-listing search links and manual comparable-sale median analysis alongside PokéWallet valuations. No Facebook scraping, automated seller messaging or purchasing.")
